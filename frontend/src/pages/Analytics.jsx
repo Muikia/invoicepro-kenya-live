@@ -24,6 +24,37 @@ import { Input } from '@/components/ui/input';
 
 const COLORS = ['#1f7a4d', '#eab308', '#0ea5e9', '#ef4444'];
 
+function productLabel(product) {
+  if (!product) return 'No catalogue sales in this period';
+  return product.name || product.service || 'Unnamed product';
+}
+
+function ProductMetric({ title, product, empty, primary }) {
+  return (
+    <Card className={primary ? 'border-primary/40' : undefined}>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        <p className="text-2xl font-bold">{productLabel(product)}</p>
+        {product?.sku ? <p className="text-sm text-muted-foreground">SKU {product.sku}</p> : null}
+      </CardHeader>
+      <CardContent className="text-sm space-y-1">
+        {product ? (
+          <>
+            <p>
+              Units sold: <span className="font-semibold">{Number(product.units_sold || 0).toLocaleString('en-KE')}</span>
+            </p>
+            <p>
+              Revenue: <span className="font-semibold">{formatKes(product.revenue)}</span>
+            </p>
+          </>
+        ) : (
+          <p className="text-muted-foreground">{empty}</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function Analytics() {
   const [range, setRange] = useState('month');
   const [from, setFrom] = useState('');
@@ -31,6 +62,9 @@ export default function Analytics() {
   const [revenue, setRevenue] = useState([]);
   const [services, setServices] = useState([]);
   const [products, setProducts] = useState([]);
+  const [topSelling, setTopSelling] = useState(null);
+  const [topRevenue, setTopRevenue] = useState(null);
+  const [totalUnitsSold, setTotalUnitsSold] = useState(0);
   const [productsLocked, setProductsLocked] = useState(false);
   const [retention, setRetention] = useState(null);
   const [methods, setMethods] = useState([]);
@@ -54,6 +88,9 @@ export default function Analytics() {
         setRevenue((rev.data.days || []).map((d) => ({ day: String(d.day).slice(5, 10), revenue: Number(d.revenue) })));
         setServices(top.data.services || []);
         setProducts(Array.isArray(prod.data.products) ? prod.data.products : []);
+        setTopSelling(prod.data.top_selling_product || null);
+        setTopRevenue(prod.data.top_revenue_product || null);
+        setTotalUnitsSold(Number(prod.data.total_units_sold || 0));
         setProductsLocked(Boolean(prod.data.upgrade_required));
         setRetention(ret.data);
         setMethods(pay.data.methods || []);
@@ -91,6 +128,43 @@ export default function Analytics() {
 
       {loading && <p className="text-muted-foreground">Loading analytics...</p>}
 
+      {productsLocked ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Top Selling Product</CardTitle>
+            <p className="text-sm text-muted-foreground">Top products are on Basic and Pro.</p>
+          </CardHeader>
+          <CardContent>
+            <Button asChild>
+              <Link to="/app/upgrade">Upgrade Now</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <ProductMetric
+            primary
+            title="Top Selling Product"
+            product={topSelling}
+            empty="No catalogue units sold in this period."
+          />
+          <ProductMetric
+            title="Top Revenue Product"
+            product={topRevenue}
+            empty="No catalogue revenue in this period."
+          />
+          <Card>
+            <CardHeader>
+              <CardTitle>Total Units Sold</CardTitle>
+              <p className="text-2xl font-bold">{Number(totalUnitsSold || 0).toLocaleString('en-KE')}</p>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm text-muted-foreground">Catalogue products sold in the selected period.</p>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
       <div className="grid lg:grid-cols-2 gap-4">
         <Card>
           <CardHeader>
@@ -112,7 +186,7 @@ export default function Analytics() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Top 5 Products/Services</CardTitle>
+            <CardTitle>Top Selling Products (units)</CardTitle>
           </CardHeader>
           <CardContent className="h-72">
             {productsLocked ? (
@@ -122,16 +196,20 @@ export default function Analytics() {
                   <Link to="/app/upgrade">Upgrade Now</Link>
                 </Button>
               </div>
+            ) : products.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No catalogue products sold in this period.</p>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={products} layout="vertical" margin={{ left: 16, right: 16 }}>
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis type="number" />
                   <YAxis type="category" dataKey="service" width={110} />
-                  <Tooltip formatter={(value, name) => (name === 'revenue' ? formatKes(value) : value)} />
-                  <Bar dataKey="revenue" name="revenue">
+                  <Tooltip
+                    formatter={(value, name) => (name === 'revenue' ? formatKes(value) : value)}
+                  />
+                  <Bar dataKey="units_sold" name="units sold">
                     {products.map((entry, index) => (
-                      <Cell key={entry.service} fill={COLORS[index % COLORS.length]} />
+                      <Cell key={entry.inventory_item_id || entry.service} fill={COLORS[index % COLORS.length]} />
                     ))}
                   </Bar>
                 </BarChart>
@@ -140,12 +218,13 @@ export default function Analytics() {
             {!productsLocked && products.length > 0 && (
               <ul className="mt-3 space-y-1 text-sm">
                 {products.map((item, index) => (
-                  <li key={item.service} className="flex justify-between gap-2">
+                  <li key={item.inventory_item_id || item.service} className="flex justify-between gap-2">
                     <span>
                       {index + 1}. {item.service}
+                      {item.sku ? ` (${item.sku})` : ''}
                     </span>
                     <span>
-                      {formatKes(item.revenue)} · {item.percentage}%
+                      {Number(item.units_sold || 0).toLocaleString('en-KE')} units · {formatKes(item.revenue)} · {item.percentage}%
                     </span>
                   </li>
                 ))}
